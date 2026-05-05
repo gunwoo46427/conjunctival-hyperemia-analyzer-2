@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>결막 충혈 분석기 (Conjunctival Hyperemia Analyzer)</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <style>
+        :root {
+            --bg: #0b1020;
+            --card: #141a2a;
+            --muted: #a6b2d1;
+            --text: #e6ebff;
+            --accent: #4fd1ff;
+        }
+
+        html {
+            -webkit-text-size-adjust: 100%;
+            width: 100%;
+            overflow-x: hidden;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+        }
+
+        body {
+            margin: 0;
+            background: linear-gradient(180deg, #0b1020, #0f162b);
+            color: var(--text);
+            padding-top: env(safe-area-inset-top);
+            min-height: 100vh;
+        }
+
+        .wrap {
+            max-width: 980px;
+            margin: 0 auto;
+            padding: clamp(12px, 3vw, 20px);
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+            min-width: 0;
+        }
+
+        h1 {
+            margin: 0 0 12px;
+            font-size: 24px;
+        }
+
+        h2 {
+            margin: 0 0 10px;
+            font-size: 20px;
+        }
+
+        p {
+            color: var(--muted);
+            line-height: 1.6;
+            margin-top: 0;
+        }
+
+        input[type="file"] {
+            width: 100%;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: #0f1528;
+            color: var(--text);
+            padding: 10px;
+            margin-bottom: 15px;
+            cursor: pointer;
+        }
+
+        #result-container {
+            display: none;
+        }
+
+        .highlight {
+            color: var(--accent);
+        }
+
+        #previewImage {
+            max-width: 100%;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        @media (max-width: 430px) {
+            .wrap {
+                padding: 14px;
+            }
+            .card {
+                padding: 16px;
+            }
+            h1 {
+                font-size: 22px;
+            }
+            h2 {
+                font-size: 18px;
+            }
+            p {
+                font-size: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="card">
+            <h1>눈 사진 업로드 (Eye Photo Upload)</h1>
+            <p>스마트폰의 사진 앨범에서 구결막(Bulbar conjunctiva) 사진을 선택해 주세요.</p>
+
+            <input type="file" id="imageInput" accept="image/*">
+
+            <div style="text-align: center;">
+                <img id="previewImage" style="display: none;" alt="미리보기 (Preview)">
+            </div>
+        </div>
+
+        <div class="card" id="result-container">
+            <h2 class="highlight" id="label-container">분석 중입니다...</h2>
+            <p id="recommendation-container" style="margin-bottom: 0;"></p>
+        </div>
+    </div>
+
+    <script>
+        const URL = "https://teachablemachine.withgoogle.com/models/hsap5RWe0/"; 
+
+        let model, maxPredictions;
+
+        async function init() {
+            const modelURL = URL + "model.json";
+            const metadataURL = URL + "metadata.json";
+            
+            try {
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+                console.log("인공지능 모델 로드 완료");
+            } catch (error) {
+                alert("모델을 불러오는데 실패했습니다. 링크 주소를 다시 확인해 주세요.");
+            }
+        }
+
+        init();
+
+        const imageInput = document.getElementById('imageInput');
+        const previewImage = document.getElementById('previewImage');
+        const resultContainer = document.getElementById('result-container');
+        const labelContainer = document.getElementById('label-container');
+        const recommendationContainer = document.getElementById('recommendation-container');
+
+        imageInput.addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    previewImage.src = e.target.result;
+                    previewImage.style.display = 'inline-block';
+                    resultContainer.style.display = 'block';
+                    labelContainer.innerHTML = "결막 충혈(Conjunctival hyperemia) 단계를 분석 중입니다. 잠시만 기다려 주세요...";
+                    recommendationContainer.innerHTML = "";
+                }
+                reader.readAsDataURL(file);
+            }
+        });
+
+        previewImage.onload = function() {
+            if(model) {
+                const canvas = document.createElement('canvas');
+                const MAX_SIZE = 400; 
+                let width = previewImage.width;
+                let height = previewImage.height;
+
+                if (width > height) {
+                    if (width > MAX_SIZE) {
+                        height *= MAX_SIZE / width;
+                        width = MAX_SIZE;
+                    }
+                } else {
+                    if (height > MAX_SIZE) {
+                        width *= MAX_SIZE / height;
+                        height = MAX_SIZE;
+                    }
+                }
+
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(previewImage, 0, 0, width, height);
+
+                setTimeout(async function() {
+                    try {
+                        const prediction = await model.predict(canvas, false);
+                        
+                        let highestProbability = 0;
+                        let bestClass = "";
+
+                        for (let i = 0; i < maxPredictions; i++) {
+                            if (prediction[i].probability > highestProbability) {
+                                highestProbability = prediction[i].probability;
+                                bestClass = prediction[i].className; 
+                            }
+                        }
+
+                        labelContainer.innerHTML = "분석 결과: " + bestClass + " (확률: " + Math.round(highestProbability * 100) + "%)";
+                        
+                        if (bestClass === "0단계" || bestClass === "0") {
+                            recommendationContainer.innerHTML = "정상적인 구결막(Bulbar conjunctiva) 상태입니다. 특별한 이상 소견이 관찰되지 않으므로 현재의 눈 건강 관리를 그대로 유지해 주시기 바랍니다.";
+                        } else if (bestClass === "1단계" || bestClass === "1") {
+                            recommendationContainer.innerHTML = "미세한 결막 충혈(Conjunctival hyperemia)이 관찰됩니다. 눈의 피로를 풀어주기 위해 전자기기 사용 중간에 충분한 휴식을 취하시고, 건조함이 느껴지실 경우 무방부제 인공눈물(Artificial tears) 점안을 권장합니다.";
+                        } else if (bestClass === "2단계" || bestClass === "2") {
+                            recommendationContainer.innerHTML = "경도의 결막 충혈(Conjunctival hyperemia)이 의심됩니다. 스마트폰이나 모니터 등 근거리 작업 시간을 줄이시는 것이 좋습니다. 증상이 지속되거나 안구 건조증(Dry eye syndrome)이 동반된다면 안과 전문의(Ophthalmologist)의 진료를 받아보시는 것을 권장합니다.";
+                        } else if (bestClass === "3단계" || bestClass === "3") {
+                            recommendationContainer.innerHTML = "중등도의 결막 충혈(Conjunctival hyperemia)이 나타납니다. 알레르기성 결막염(Allergic conjunctivitis)이나 세균성 감염 등의 임상적 원인이 있을 수 있으므로, 조속히 안과(Ophthalmology)에 방문하여 세극등 현미경(Slit lamp biomicroscope) 검사 등 정확한 진단을 받아보시기를 바랍니다.";
+                        } else if (bestClass === "4단계" || bestClass === "4") {
+                            recommendationContainer.innerHTML = "매우 심한 결막 충혈(Conjunctival hyperemia) 상태입니다. 각막(Cornea) 손상이나 심각한 급성 안질환의 징후일 가능성이 있으므로 지체하지 마시고 즉시 안과 전문의(Ophthalmologist)를 방문하여 전문적인 처치와 치료를 받으셔야 합니다.";
+                        } else {
+                            recommendationContainer.innerHTML = "결과를 명확히 판별할 수 없습니다. 조명이 더 밝고 선명한 환경에서 구결막(Bulbar conjunctiva) 부위가 잘 보이도록 다시 촬영해 주시기 바랍니다.";
+                        }
+                    } catch (error) {
+                        labelContainer.innerHTML = "사진을 분석하는 도중 오류가 발생했습니다.<br>오류 내용: " + error.message;
+                        recommendationContainer.innerHTML = "아이폰 환경에서 발생한 메모리 오류일 수 있습니다. 사진 앨범에서 용량이 조금 더 작은 사진을 선택해 보시기를 권장합니다.";
+                    }
+                }, 500);
+            } else {
+                labelContainer.innerHTML = "인공지능 모델을 아직 불러오는 중입니다. 창을 새로고침하고 잠시 후 다시 시도해 주세요.";
+            }
+        }
+    </script>
+</body>
+</html>
